@@ -27,7 +27,7 @@ I strongly suggest that you are familiar with the following resources before con
 - [React Components, Elements, and Instances](https://facebook.github.io/react/blog/2015/12/18/react-components-elements-and-instances.html) - "Component" is often an overloaded term. A firm grasp of these terms is crucial.
 - [Reconciliation](https://facebook.github.io/react/docs/reconciliation.html) - A high-level description of React's reconciliation algorithm.
 - [React Basic Theoretical Concepts](https://github.com/reactjs/react-basic) - A description of the conceptual model of React without implementation burden. Some of this may not make sense on first reading. That's okay, it will make more sense with time.
-- [React Design Principles](https://facebook.github.io/react/contributing/design-principles.html) - Pay special attention to the section on scheduling. It does a great job of explaining the *why* of React Fiber.
+- [React Design Principles](https://facebook.github.io/react/contributing/design-principles.html) - Pay special attention to the section on scheduling. It does a great job of explaining the _why_ of React Fiber.
 
 ## Review
 
@@ -133,7 +133,7 @@ Wouldn't it be great if we could customize the behavior of the call stack to opt
 
 That's the purpose of React Fiber. Fiber is reimplementation of the stack, specialized for React components. You can think of a single fiber as a **virtual stack frame**.
 
-The advantage of reimplementing the stack is that you can [keep stack frames in memory](https://www.facebook.com/groups/2003630259862046/permalink/2054053404819731/) and execute them however (and *whenever*) you want. This is crucial for accomplishing the goals we have for scheduling.
+The advantage of reimplementing the stack is that you can [keep stack frames in memory](https://www.facebook.com/groups/2003630259862046/permalink/2054053404819731/) and execute them however (and _whenever_) you want. This is crucial for accomplishing the goals we have for scheduling.
 
 Aside from scheduling, manually dealing with stack frames unlocks the potential for features such as concurrency and error boundaries. We will cover these topics in future sections.
 
@@ -141,7 +141,7 @@ In the next section, we'll look more at the structure of a fiber.
 
 ### Structure of a fiber
 
-*Note: as we get more specific about implementation details, the likelihood that something may change increases. Please file a PR if you notice any mistakes or outdated information.*
+_Note: as we get more specific about implementation details, the likelihood that something may change increases. Please file a PR if you notice any mistakes or outdated information._
 
 In concrete terms, a fiber is a JavaScript object that contains information about a component, its input, and its output.
 
@@ -167,7 +167,7 @@ The child fiber corresponds to the value returned by a component's `render` meth
 
 ```js
 function Parent() {
-  return <Child />
+  return <Child />;
 }
 ```
 
@@ -177,7 +177,7 @@ The sibling field accounts for the case where `render` returns multiple children
 
 ```js
 function Parent() {
-  return [<Child1 />, <Child2 />]
+  return [<Child1 />, <Child2 />];
 }
 ```
 
@@ -205,12 +205,13 @@ With the exception of `NoWork`, which is 0, a larger number indicates a lower pr
 
 ```js
 function matchesPriority(fiber, priority) {
-  return fiber.pendingWorkPriority !== 0 &&
-         fiber.pendingWorkPriority <= priority
+  return (
+    fiber.pendingWorkPriority !== 0 && fiber.pendingWorkPriority <= priority
+  );
 }
 ```
 
-*This function is for illustration only; it's not actually part of the React Fiber codebase.*
+_This function is for illustration only; it's not actually part of the React Fiber codebase._
 
 The scheduler uses the priority field to search for the next unit of work to perform. This algorithm will be discussed in a future section.
 
@@ -245,11 +246,90 @@ Every fiber eventually has output, but output is created only at the leaf nodes 
 
 The output is what is eventually given to the renderer so that it can flush the changes to the rendering environment. It's the renderer's responsibility to define how the output is created and updated.
 
+## How the scheduler finds the next unit of work to perform.
+
+The scheduler in React is responsible for playing a significant role in the reconciliation process by identifying which units of work to process next and when to yield execution to keep the application responsive. This part delves into the algorithm React employs to discover and prioritize the next unit of work.
+
+## Prioritization System
+
+The scheduler uses a priority system where various update types are given different priorities:
+
+- **Immediate**: Synchronous work that needs to be done immediately (e.g., user input)
+- **User Blocking**: High-priority updates that need to be instantaneous (e.g., button clicks)
+- **Normal**: Updates that do not require immediacy but need to occur shortly
+- **Low**: Work that can be postponed but must ultimately finish (e.g., data fetching)
+- **Idle**: Work that can be done during idle times
+
+## Work Queue Management
+
+React has a queue of work items with each having its priority level. The algorithm to locate the next unit of work performs the following steps:
+
+1. **Queue Organization**: Work is divided into distinct queues according to priority.
+
+2. **Expiration Times**: Each item of work is assigned an expiration time based on its priority and the time it was scheduled.
+
+3. **Selection Algorithm**: In looking for the next work unit, the scheduler:
+
+- Loops through priority levels in descending order
+- At each priority level, chooses the work with the least expiration time
+- If there is a higher-priority arrival during execution, the present work can be preempted
+
+4. **Time Slicing**: The scheduler employs time slicing to break work into little pieces. After every piece:
+
+- It checks whether there is time left in the present frame
+- If not, it yields to the main thread to prevent blocking user input
+- When the browser is idle once again, it picks up where it left off
+
+## Yielding Mechanism
+
+The scheduler uses a yielding mechanism over `requestIdleCallback` (or a polyfill implementation). This enables React to:
+
+1. **Respect Deadlines**: Operate within time bounds to prevent jank
+2. **Look for Higher Priority Work**: Hold off on current work if more critical tasks become available
+3. **Resume Efficiently**: Save sufficient context to resume later
+
+## Work Loop
+
+The core of the scheduler is its work loop, which can be abstracted as:
+
+```javascript
+function workLoop(deadline) {
+
+let shouldYield = false;
+while (nextUnitOfWork &&!shouldYield) {
+nextUnitOfWork = performUnitOfWork(nextUnitOfWork);
+shouldYield = deadline.timeRemaining() < 1;
+}
+
+if (nextUnitOfWork) {
+// More work to do, but we're out of time
+requestIdleCallback(workLoop);
+} else if (pendingCommit) {
+// We've finished all work, commit the changes
+commitRoot();
+}
+```
+
+## Interruption and Resumption
+
+One of the strongest features of React's scheduler is that it can:
+
+1. **Pause Work**: Interrupt processing when higher-priority work is received
+2. **Track Progress**: Keep a reference to the fiber currently being processed
+3. **Resume Efficiently**: Resume where it left off when coming back to the task
+
+## Implications for Component Design
+
+This scheduling mechanism has significant implications for React developers:
+
+- Costly operations must be subdivided into smaller chunks whenever feasible
+- Time-critical interactions must be annotated with proper priority
+- Parts must be architected to render incrementally tolerably.
+
 ## Future sections
 
 That's all there is for now, but this document is nowhere near complete. Future sections will describe the algorithms used throughout the lifecycle of an update. Topics to cover include:
 
-- how the scheduler finds the next unit of work to perform.
 - how priority is tracked and propagated through the fiber tree.
 - how the scheduler knows when to pause and resume work.
 - how work is flushed and marked as complete.
@@ -257,4 +337,5 @@ That's all there is for now, but this document is nowhere near complete. Future 
 - what a coroutine is and how it can be used to implement features like context and layout.
 
 ## Related Videos
+
 - [What's Next for React (ReactNext 2016)](https://youtu.be/aV1271hd9ew)
