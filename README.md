@@ -2,11 +2,9 @@
 
 ## Introduction
 
-React Fiber is an ongoing reimplementation of React's core algorithm. It is the culmination of over two years of research by the React team.
-
-The goal of React Fiber is to increase its suitability for areas like animation, layout, and gestures. Its headline feature is **incremental rendering**: the ability to split rendering work into chunks and spread it out over multiple frames.
-
-Other key features include the ability to pause, abort, or reuse work as new updates come in; the ability to assign priority to different types of updates; and new concurrency primitives.
+React Fiber is a complete reimplementation of React's core algorithm. It represents the culmination of over two years of research by the React team and was officially released with React 16 in 2017.
+The goal of React Fiber is to increase React's suitability for areas like animation, layout, and gestures. Its headline feature is incremental rendering: the ability to split rendering work into chunks and spread it out over multiple frames.
+Other key features include the ability to pause, abort, or reuse work as new updates come in; the ability to assign priority to different types of updates; and new concurrency primitives that enable features like Suspense and Concurrent Mode.
 
 ### About this document
 
